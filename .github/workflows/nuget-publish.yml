@@ -4,16 +4,25 @@ name: nuget-publish
 #
 # Regle du dépôt : **rien n'est publié tant que `NUGET_API_KEY` n'existe
 # pas**. Le travail est donc manuel (`workflow_dispatch`) et son comportement
-# par défaut est le **dry-run** : les paquets sont construits et publies en
+# par défaut est le **dry-run** : les paquets sont construits et deposes en
 # artefact de workflow, sans aller sur nuget.org. Passer `dry_run: false`
 # sans cle dans le depot fait echouer le job de publication avec un message
 # explicite -- il ne simule pas une publication, et il ne pousse rien.
 #
-# Le declencheur par tag (`push: tags: ['v*']`) n'est volontairement pas
-# branche tant que la cle n'est pas en place : une publication automatique
-# declenchee par un tag est un effet de bord qu'on ne maitrise plus.
+# Deux entrees, donc deux chemins :
+#
+# - `workflow_dispatch` -- le chemin de qualification. `dry_run` vaut `true`
+#   par defaut : les paquets sont construits et deposes en artefact, sans
+#   aller sur nuget.org.
+# - `push` sur un tag `v*` -- le chemin de publication. La version est celle
+#   du tag (prefixe `v` retire), et le job de publication s'execute. Ce
+#   chemin reste **refuse sans cle** : le controle de `NUGET_API_KEY` est
+#   fait DANS une etape, il ne depend pas d'une condition de job.
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -50,6 +59,19 @@ jobs:
       - name: Restore
         run: dotnet restore MetaGeneticSharp.sln
 
+      # La version vient du tag sur le chemin de publication, de l'entree
+      # manuelle sur le chemin de qualification. Le prefixe `v` du tag est
+      # retire : nuget.org attend une SemVer sans prefixe.
+      - name: Determiner la version
+        id: version
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          fi
+
       # Les metadonnees de paquet sont passees en proprietes de ligne de
       # commande : les `.csproj` restent des bibliotheques, et le pipeline
       # reste le seul endroit ou l'on decide de la version publiee.
@@ -61,7 +83,7 @@ jobs:
             dotnet pack "src/${projet}/${projet}.csproj" \
               --configuration Release \
               --output artifacts \
-              -p:Version="${{ inputs.version }}" \
+              -p:Version="${{ steps.version.outputs.version }}" \
               -p:PackageLicenseExpression=MIT \
               -p:Authors="MyIntelligenceAgency" \
               -p:RepositoryUrl="https://github.com/jsboige/MetaGeneticSharp" \
@@ -79,10 +101,11 @@ jobs:
   publish:
     name: Publier sur nuget.org
     needs: pack
-    # Le job de publication n'existe que sur une demande explicite. Le
-    # controle de la cle est fait DANS une etape : le contexte `secrets`
-    # n'est pas disponible dans une condition de job.
-    if: ${{ inputs.dry_run == false }}
+    # Le job de publication s'execute sur deux chemins : un tag de version
+    # (chemin de publication), ou une demande manuelle explicite avec
+    # `dry_run: false`. Le controle de la cle est fait DANS une etape : le
+    # contexte `secrets` n'est pas disponible dans une condition de job.
+    if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
     runs-on: ubuntu-latest
     steps:
       - name: Recuperer les paquets
