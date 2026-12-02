@@ -1,0 +1,133 @@
+name: nuget-publish
+
+# Publication NuGet du paquet MetaGeneticSharp.
+#
+# Regle du dépôt : **rien n'est publié tant que `NUGET_API_KEY` n'existe
+# pas**. Le travail est donc manuel (`workflow_dispatch`) et son comportement
+# par défaut est le **dry-run** : les paquets sont construits et deposes en
+# artefact de workflow, sans aller sur nuget.org. Passer `dry_run: false`
+# sans cle dans le depot fait echouer le job de publication avec un message
+# explicite -- il ne simule pas une publication, et il ne pousse rien.
+#
+# Deux entrees, donc deux chemins :
+#
+# - `workflow_dispatch` -- le chemin de qualification. `dry_run` vaut `true`
+#   par defaut : les paquets sont construits et deposes en artefact, sans
+#   aller sur nuget.org.
+# - `push` sur un tag `v*` -- le chemin de publication. La version est celle
+#   du tag (prefixe `v` retire), et le job de publication s'execute. Ce
+#   chemin reste **refuse sans cle** : le controle de `NUGET_API_KEY` est
+#   fait DANS une etape, il ne depend pas d'une condition de job.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: >-
+          false = pousser sur nuget.org (exige NUGET_API_KEY dans le depot) ;
+          true = construire et deposer les paquets en artefact, sans publier.
+        type: boolean
+        default: true
+      version:
+        description: "Version des paquets (SemVer, sans le prefixe 'v')"
+        type: string
+        required: true
+        default: "0.0.0-local"
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  pack:
+    name: Construire les paquets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Restore
+        run: dotnet restore MetaGeneticSharp.sln
+
+      # La version vient du tag sur le chemin de publication, de l'entree
+      # manuelle sur le chemin de qualification. Le prefixe `v` du tag est
+      # retire : nuget.org attend une SemVer sans prefixe.
+      - name: Determiner la version
+        id: version
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Les metadonnees de paquet sont passees en proprietes de ligne de
+      # commande : les `.csproj` restent des bibliotheques, et le pipeline
+      # reste le seul endroit ou l'on decide de la version publiee.
+      - name: Pack
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          for projet in MetaGeneticSharp.Domain MetaGeneticSharp.Extensions MetaGeneticSharp.Infrastructure; do
+            dotnet pack "src/${projet}/${projet}.csproj" \
+              --configuration Release \
+              --output artifacts \
+              -p:Version="${{ steps.version.outputs.version }}" \
+              -p:PackageLicenseExpression=MIT \
+              -p:Authors="MyIntelligenceAgency" \
+              -p:RepositoryUrl="https://github.com/jsboige/MetaGeneticSharp" \
+              -p:IncludeSymbols=true
+          done
+          ls -l artifacts
+
+      - name: Deposer les paquets en artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    name: Publier sur nuget.org
+    needs: pack
+    # Le job de publication s'execute sur deux chemins : un tag de version
+    # (chemin de publication), ou une demande manuelle explicite avec
+    # `dry_run: false`. Le controle de la cle est fait DANS une etape : le
+    # contexte `secrets` n'est pas disponible dans une condition de job.
+    if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer les paquets
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts
+
+      - name: Verifier la cle de publication
+        run: |
+          if [ -z "${NUGET_API_KEY}" ]; then
+            echo "::error::NUGET_API_KEY est absent du depot : aucune publication. Les paquets restent disponibles en artefact de ce workflow."
+            exit 1
+          fi
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+
+      - name: Publier
+        run: >-
+          dotnet nuget push "artifacts/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key "$NUGET_API_KEY"
+          --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
