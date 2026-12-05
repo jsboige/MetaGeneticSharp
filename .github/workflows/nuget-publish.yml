@@ -18,6 +18,14 @@ name: nuget-publish
 #   du tag (prefixe `v` retire), et le job de publication s'execute. Ce
 #   chemin reste **refuse sans cle** : le controle de `NUGET_API_KEY` est
 #   fait DANS une etape, il ne depend pas d'une condition de job.
+#
+# Les deux chemins passent par le meme controle d'installabilite (job
+# `verifier`) : les paquets construits sont ouverts, et chaque dependance
+# declaree est confrontee a la source de publication. Un `pack` qui rend 0 ne
+# dit rien de l'installabilite -- un `ProjectReference` vers un projet dont
+# l'identite de paquet n'existe pas sur nuget.org produit un paquet que personne
+# ne peut restaurer. Or une version de nuget.org est **immuable** : elle ne se
+# remplace pas, elle ne peut qu'etre delistee. Un tel jeu de paquets ne part pas.
 
 on:
   push:
@@ -98,9 +106,35 @@ jobs:
           path: artifacts/*.nupkg
           if-no-files-found: error
 
+  verifier:
+    name: Verifier l'installabilite des paquets
+    needs: pack
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Recuperer les paquets
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts
+
+      # Le controle de version ne vaut que lorsqu'une publication va avoir
+      # lieu : la qualification depose par conception une version de mise au
+      # point. Les controles de dependances, eux, s'appliquent aux deux chemins.
+      - name: Verifier que les paquets sont installables
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.dry_run }}" = "false" ]; then
+            python3 .github/scripts/verify_nuget_packages.py artifacts --publishable-version
+          else
+            python3 .github/scripts/verify_nuget_packages.py artifacts
+          fi
+
   publish:
     name: Publier sur nuget.org
-    needs: pack
+    needs: verifier
     # Le job de publication s'execute sur deux chemins : un tag de version
     # (chemin de publication), ou une demande manuelle explicite avec
     # `dry_run: false`. Le controle de la cle est fait DANS une etape : le
