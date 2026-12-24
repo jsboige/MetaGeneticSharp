@@ -26,6 +26,12 @@ name: nuget-publish
 # l'identite de paquet n'existe pas sur nuget.org produit un paquet que personne
 # ne peut restaurer. Or une version de nuget.org est **immuable** : elle ne se
 # remplace pas, elle ne peut qu'etre delistee. Un tel jeu de paquets ne part pas.
+#
+# Le controle est double : le job `verifier` LIT les paquets, le job `witness`
+# les INSTALLE. Le temoin cree un projet console neuf, restaure les trois
+# paquets depuis la source locale des artefacts, et appelle `RankOneUpdate`,
+# l'API qui n'existe que dans ce fork (carnet MGS-07e). Aucun paquet ne part
+# sans ces deux verdicts.
 
 on:
   push:
@@ -53,6 +59,8 @@ jobs:
   pack:
     name: Construire les paquets
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -80,9 +88,10 @@ jobs:
             echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
           fi
 
-      # Les metadonnees de paquet sont passees en proprietes de ligne de
-      # commande : les `.csproj` restent des bibliotheques, et le pipeline
-      # reste le seul endroit ou l'on decide de la version publiee.
+      # Seule la VERSION est passee en propriete de ligne de commande : les
+      # metadonnees (description, auteurs, licence, README) sont portees par les
+      # `.csproj`, et le pipeline reste le seul endroit ou l'on decide de la
+      # version publiee.
       - name: Pack
         run: |
           set -euo pipefail
@@ -91,11 +100,7 @@ jobs:
             dotnet pack "src/${projet}/${projet}.csproj" \
               --configuration Release \
               --output artifacts \
-              -p:Version="${{ steps.version.outputs.version }}" \
-              -p:PackageLicenseExpression=MIT \
-              -p:Authors="MyIntelligenceAgency" \
-              -p:RepositoryUrl="https://github.com/jsboige/MetaGeneticSharp" \
-              -p:IncludeSymbols=true
+              -p:Version="${{ steps.version.outputs.version }}"
           done
           ls -l artifacts
 
@@ -132,9 +137,36 @@ jobs:
             python3 .github/scripts/verify_nuget_packages.py artifacts
           fi
 
+  witness:
+    name: Temoin d'installation dans un projet neuf
+    needs: [pack, verifier]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Recuperer les paquets
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts
+
+      # Le temoin : un projet console NEUF restaure les trois paquets depuis la
+      # source locale des artefacts et appelle `RankOneUpdate`, l'API qui n'existe
+      # que dans ce fork. Un paquet lisible mais non installable ne part pas.
+      - name: Installer les paquets dans un projet neuf
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/run_install_witness.py artifacts --version "${{ needs.pack.outputs.version }}"
+
   publish:
     name: Publier sur nuget.org
-    needs: verifier
+    needs: [verifier, witness]
     # Le job de publication s'execute sur deux chemins : un tag de version
     # (chemin de publication), ou une demande manuelle explicite avec
     # `dry_run: false`. Le controle de la cle est fait DANS une etape : le
