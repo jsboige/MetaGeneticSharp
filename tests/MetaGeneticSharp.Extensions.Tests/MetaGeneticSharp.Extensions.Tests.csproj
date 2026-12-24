@@ -24,4 +24,14 @@
     <ProjectReference Include="..\..\src\MetaGeneticSharp.Extensions\MetaGeneticSharp.Extensions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The upstream GeneticSharp assemblies are private to the MetaGeneticSharp packages: they
+         are embedded in the .nupkg and never declared as NuGet dependencies. A private
+         ProjectReference does not flow to the projects consuming this one, so every in-repo
+         consumer declares the upstream assemblies it needs explicitly. -->
+    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Extensions\GeneticSharp.Extensions.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Domain\GeneticSharp.Domain.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Infrastructure.Framework\GeneticSharp.Infrastructure.Framework.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
 </Project>

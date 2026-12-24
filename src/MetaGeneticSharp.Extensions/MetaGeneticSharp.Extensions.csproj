@@ -1,7 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Extensions\GeneticSharp.Extensions.csproj" />
+    <!-- EMBEDDING (decision of 2026-12-24): the upstream assembly travels INSIDE the package
+         and no dependency is declared on it: the package id `GeneticSharp.Extensions` is
+         published upstream, but the fork builds against the revision pinned in its submodule,
+         not against the published package. Our own packages stay public references: they are
+         published in the same set. -->
+    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Extensions\GeneticSharp.Extensions.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\MetaGeneticSharp.Domain\MetaGeneticSharp.Domain.csproj" />
     <!-- ImageHeightMapFunction (Landscape) builds a DirectBitmap grayscale -> needs Infrastructure. -->
     <ProjectReference Include="..\MetaGeneticSharp.Infrastructure\MetaGeneticSharp.Infrastructure.csproj" />
@@ -13,6 +18,11 @@
          package (NoDependencies: no fontconfig, the landscapes draw no text). -->
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
+    <!-- NCalc is a runtime need of the EMBEDDED upstream assembly (FunctionBuilderFitness parses
+         an expression with it). The upstream project reference is private, so its own
+         NCalc.NetCore reference does not flow into our nuspec: we declare it here, otherwise the
+         consumer would hit a missing assembly at runtime. -->
+    <PackageReference Include="NCalc.NetCore" Version="1.0.1" />
   </ItemGroup>
 
   <!-- The 4 original height maps authored by jsboige for the GeneticSharp Metaheuristics
@@ -41,5 +51,47 @@
          (the MGS-7 notebook under .NET Interactive) resolves them from the same dir. -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
+
+  <!-- Package metadata. The pipeline only decides the VERSION; everything else is described
+       here, so a local `dotnet pack` carries the same metadata as the published one. The
+       upstream author and licence are cited: the package embeds GeneticSharp assemblies. -->
+  <PropertyGroup>
+    <PackageId>MetaGeneticSharp.Extensions</PackageId>
+    <Authors>MyIntelligenceAgency - GeneticSharp by Diego Giacomelli (embedded assemblies)</Authors>
+    <Description>Metaheuristics for .NET: the extensions layer (benchmark functions, de-bias tooling, landscapes) of MetaGeneticSharp, built on GeneticSharp. The package embeds the GeneticSharp assemblies it needs and replaces the GeneticSharp packages.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/jsboige/MetaGeneticSharp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/jsboige/MetaGeneticSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>genetic-algorithms metaheuristics cma-es</PackageTags>
+    <Copyright>GeneticSharp (c) 2013 Diego Giacomelli (MIT) - embedded assemblies; MetaGeneticSharp (c) 2020-2026 Jean-Sylvain Boige, MyIntelligenceAgency (MIT)</Copyright>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <!-- The package README and the licences travel with the package: the embedded assemblies are
+       GeneticSharp's, whose MIT licence and authorship are cited. The upstream licence sits in a
+       `GeneticSharp/` folder: pack reads a `PackagePath` as a folder, so the file keeps its
+       name and cannot collide with the fork's own `LICENSE`. -->
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="" />
+    <None Include="..\..\GeneticSharp\LICENSE" Pack="true" PackagePath="GeneticSharp/" />
+  </ItemGroup>
+
+  <!-- EMBEDDING: the resolved upstream assembly is added to `lib/<tfm>/` of the package, so
+       the consumer gets it without any declared dependency (see the project reference above).
+       Same mechanism as the upstream author already uses for the `GeneticSharp` package. -->
+  <PropertyGroup>
+    <UpstreamAssemblyName>GeneticSharp.Extensions</UpstreamAssemblyName>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);EmbedUpstreamAssembly</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+
+  <Target Name="EmbedUpstreamAssembly" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <BuildOutputInPackage Include="@(_ResolvedProjectReferencePaths)" Condition="'%(Filename)' == '$(UpstreamAssemblyName)'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

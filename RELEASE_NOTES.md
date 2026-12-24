@@ -1,5 +1,39 @@
 # Release Notes — MetaGeneticSharp
 
+## Unreleased — NuGet packaging
+
+The three packages (`MetaGeneticSharp.Domain`, `MetaGeneticSharp.Infrastructure`,
+`MetaGeneticSharp.Extensions`) become publishable on nuget.org. Packaging
+decision of 2026-12-24 (issue #1203):
+
+- **The upstream GeneticSharp assemblies travel inside our packages.** Each
+  package embeds the upstream assembly it needs (`GeneticSharp.Domain`,
+  `GeneticSharp.Infrastructure.Framework`, `GeneticSharp.Extensions`) in
+  `lib/<tfm>/`, and declares **no** dependency on a `GeneticSharp*` package.
+  The packages therefore *replace* the upstream ones and must not be installed
+  side by side with them.
+- **Why embedding.** The submodule is pinned at `4406ad7`, i.e. upstream
+  `3.1.4-9-g4406ad7` — nine commits after the `3.1.4` tag (the pin moved on
+  2026-08-14, `chore(deps): rebase vendored GeneticSharp onto upstream
+  master`). Depending on the published `GeneticSharp` package would hand the
+  consumer an upstream assembly other than the one our assemblies were
+  compiled against.
+- **Attribution.** The upstream licence (`GeneticSharp/LICENSE`) and the
+  upstream author (Diego Giacomelli, MIT) travel with every package; each
+  package also carries its own README and the fork's `LICENSE`.
+- **Before any tag, an install witness.** A fresh console project restores
+  the three packages from a local feed, the restore graph is checked (no
+  `GeneticSharp*` package, each assembly provided by exactly one package), the
+  bytes loaded at runtime are compared with the ones in the packages, and the
+  program calls `RankOneUpdate` — the API that exists only in this fork.
+- **Platforms.** `DirectBitmap.Bitmap` and `MakeGrayscaleImage(Image)` need
+  GDI+ and therefore Windows; the rest of the three packages is managed code
+  or SkiaSharp.
+
+First version on nuget.org: `0.1.0`. The git tag `v0.1.0` already exists
+(2026-07-04, the code release below) and is immutable, so this version is
+published by the manual `workflow_dispatch` path, not by a new tag.
+
 ## v0.1.0 — 2026-07-04
 
 First tagged release. MetaGeneticSharp revives the metaheuristics layer of

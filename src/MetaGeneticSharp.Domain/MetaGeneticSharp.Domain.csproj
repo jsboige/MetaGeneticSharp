@@ -1,7 +1,22 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Domain\GeneticSharp.Domain.csproj" />
+    <!-- EMBEDDING (decision of 2026-12-24): the upstream assembly travels INSIDE the package
+         and no dependency is declared on it. The fork compiles against the GeneticSharp revision
+         pinned in its submodule (4406ad7, 9 commits after the 3.1.4 tag), which is not the
+         revision published on nuget.org under the package id `GeneticSharp`: depending on that
+         package would hand the consumer a GeneticSharp other than the one this assembly was
+         built against. The reference on OUR infrastructure package stays public: it is one of
+         our own packages, published in the same set. -->
+    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Domain\GeneticSharp.Domain.csproj" PrivateAssets="all" />
+    <!-- The upstream `GeneticSharp.Domain` assembly uses the upstream task executor
+         (`GeneticSharp.ITaskExecutor`, used by `MetaGeneticAlgorithm`). The private reference
+         of the upstream project does not flow here (the reference above is private), so the
+         assembly is named explicitly: it is a COMPILE reference only. It is NOT embedded in
+         this package (the `MetaGeneticSharp.Infrastructure` package carries it) and it is NOT
+         declared as a dependency (the package id `GeneticSharp.Infrastructure.Framework`
+         exists nowhere on nuget.org). -->
+    <ProjectReference Include="..\..\GeneticSharp\src\GeneticSharp.Infrastructure.Framework\GeneticSharp.Infrastructure.Framework.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\MetaGeneticSharp.Infrastructure\MetaGeneticSharp.Infrastructure.csproj" />
   </ItemGroup>
 
@@ -10,5 +25,47 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <!-- Package metadata. The pipeline only decides the VERSION; everything else is described
+       here, so a local `dotnet pack` carries the same metadata as the published one. The
+       upstream author and licence are cited: the package embeds GeneticSharp assemblies. -->
+  <PropertyGroup>
+    <PackageId>MetaGeneticSharp.Domain</PackageId>
+    <Authors>MyIntelligenceAgency - GeneticSharp by Diego Giacomelli (embedded assemblies)</Authors>
+    <Description>Metaheuristics for .NET: the domain layer (chromosomes, operators, metaheuristics) of MetaGeneticSharp, built on GeneticSharp. The package embeds the GeneticSharp assemblies it needs and replaces the GeneticSharp packages.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/jsboige/MetaGeneticSharp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/jsboige/MetaGeneticSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>genetic-algorithms metaheuristics cma-es</PackageTags>
+    <Copyright>GeneticSharp (c) 2013 Diego Giacomelli (MIT) - embedded assemblies; MetaGeneticSharp (c) 2020-2026 Jean-Sylvain Boige, MyIntelligenceAgency (MIT)</Copyright>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <!-- The package README and the licences travel with the package: the embedded assemblies are
+       GeneticSharp's, whose MIT licence and authorship are cited. The upstream licence sits in a
+       `GeneticSharp/` folder: pack reads a `PackagePath` as a folder, so the file keeps its
+       name and cannot collide with the fork's own `LICENSE`. -->
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="" />
+    <None Include="..\..\GeneticSharp\LICENSE" Pack="true" PackagePath="GeneticSharp/" />
+  </ItemGroup>
+
+  <!-- EMBEDDING: the resolved upstream assembly is added to `lib/<tfm>/` of the package, so
+       the consumer gets it without any declared dependency (see the project reference above).
+       Same mechanism as the upstream author already uses for the `GeneticSharp` package. -->
+  <PropertyGroup>
+    <UpstreamAssemblyName>GeneticSharp.Domain</UpstreamAssemblyName>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);EmbedUpstreamAssembly</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+
+  <Target Name="EmbedUpstreamAssembly" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <BuildOutputInPackage Include="@(_ResolvedProjectReferencePaths)" Condition="'%(Filename)' == '$(UpstreamAssemblyName)'" />
+    </ItemGroup>
+  </Target>
 
 </Project>
