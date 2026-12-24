@@ -4,6 +4,8 @@ The infrastructure layer of [MetaGeneticSharp](https://github.com/jsboige/MetaGe
 
 **This package replaces the `GeneticSharp` packages: do not install it side by side with them.** It embeds the `GeneticSharp.Infrastructure.Framework` assembly it needs, under the same assembly name, and declares no dependency on any `GeneticSharp` package.
 
+**Platforms.** Two members draw through `System.Drawing.Common`, which runs on Windows only since .NET 7: the `DirectBitmap.Bitmap` view and `MakeGrayscaleImage(Image)`. Everything else is managed code and runs on every platform: reading and writing the pixels of a `DirectBitmap`, `MakeGrayscaleImage(DirectBitmap)` and the colour conversion.
+
 ## Install
 
 ```bash

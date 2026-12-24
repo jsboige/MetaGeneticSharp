@@ -26,12 +26,13 @@ decision of 2026-12-24 (issue #1203):
   `GeneticSharp*` package, each assembly provided by exactly one package), the
   bytes loaded at runtime are compared with the ones in the packages, and the
   program calls `RankOneUpdate` — the API that exists only in this fork.
+- **Platforms.** `DirectBitmap.Bitmap` and `MakeGrayscaleImage(Image)` need
+  GDI+ and therefore Windows; the rest of the three packages is managed code
+  or SkiaSharp.
 
-Version: to be arbitrated by the coordinator. The git tag `v0.1.0` already
-exists (2026-07-04, the code release above) and is immutable; the nuget.org
-version `0.1.0` was never published (the package ids do not exist on
-nuget.org), so the publication would go through the manual `workflow_dispatch`
-path rather than through a new tag.
+First version on nuget.org: `0.1.0`. The git tag `v0.1.0` already exists
+(2026-07-04, the code release below) and is immutable, so this version is
+published by the manual `workflow_dispatch` path, not by a new tag.
 
 ## v0.1.0 — 2026-07-04
 
